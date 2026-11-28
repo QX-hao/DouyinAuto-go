@@ -1,0 +1,53 @@
+# Copy this file to config.local.yaml and fill in values at runtime.
+# config.local.yaml is ignored by Git; do not commit real cookies, tokens,
+# protobuf captures, certificates, or private keys.
+
+# Required
+session_id: ""
+user_id: ""
+
+# Optional account/browser settings
+access_key: ""
+user_agent: ""
+device_id: "0"
+cookie: ""
+ms_token: ""
+verify_fp: ""
+fp: ""
+web_id: ""
+uifid: ""
+
+# WebSocket and API endpoints; defaults are applied when left empty.
+websocket_url: ""
+api_base_url: ""
+web_base_url: ""
+comment_list_base_url: ""
+vod_base_url: ""
+imagex_base_url: ""
+image_service_id: ""
+
+# Go duration values, for example 10s, 30s, or 14h.
+heartbeat_interval: 10s
+connect_timeout: 30s
+message_timeout: 14h
+auto_reconnect: true
+max_reconnect_attempts: 5
+
+# Current-session protobuf request templates.
+# These must be supplied for the corresponding operations.
+send_request_template_base64: ""
+create_conversation_template_base64: ""
+stranger_request_template_base64: ""
+
+# Optional A-Bogus table overrides. The built-in tables are used when empty.
+a_bogus_alphabet0: ""
+a_bogus_alphabet1: ""
+
+# Optional comment risk-control material. Keep these values outside Git.
+ts_sign: ""
+ticket: ""
+certificate_pem: ""
+public_key_pem: ""
+private_key_pem: ""
+dtrait: ""
+dtrait_rsa_public_key_pem: ""
