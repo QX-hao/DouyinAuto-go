@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+const (
+	// ConnectionModeNative makes the SDK establish the upstream WebSocket from Go.
+	ConnectionModeNative = "native"
+	// ConnectionModeBrowser lets a real browser establish the upstream WebSocket
+	// and forward its binary frames to the local browser relay.
+	ConnectionModeBrowser = "browser"
+)
+
 const defaultUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
 
 // ABogusGenerator supplies the version-specific web request signature.
@@ -21,16 +29,23 @@ type Config struct {
 	SessionID string
 	UserID    string
 
-	AccessKey          string
-	UserAgent          string
-	WebSocketURL       string
-	APIBaseURL         string
-	WebBaseURL         string
-	CommentListBaseURL string
-	VODBaseURL         string
-	ImageXBaseURL      string
-	ImageServiceID     string
-	DeviceID           string
+	// ConnectionMode is native (the default) or browser. Browser mode keeps
+	// the upstream WebSocket in a logged-in browser and only receives frames
+	// through the local relay below.
+	ConnectionMode         string
+	AccessKey              string
+	UserAgent              string
+	WebSocketURL           string
+	BrowserRelayListenAddr string
+	BrowserRelayPath       string
+	BrowserRelayToken      string
+	APIBaseURL             string
+	WebBaseURL             string
+	CommentListBaseURL     string
+	VODBaseURL             string
+	ImageXBaseURL          string
+	ImageServiceID         string
+	DeviceID               string
 
 	HeartbeatInterval    time.Duration
 	ConnectTimeout       time.Duration
@@ -78,11 +93,21 @@ type Config struct {
 
 // WithDefaults returns a copy with protocol defaults applied.
 func (c Config) WithDefaults() Config {
+	c.ConnectionMode = strings.ToLower(strings.TrimSpace(c.ConnectionMode))
+	if c.ConnectionMode == "" {
+		c.ConnectionMode = ConnectionModeNative
+	}
 	if c.UserAgent == "" {
 		c.UserAgent = defaultUserAgent
 	}
 	if c.WebSocketURL == "" {
 		c.WebSocketURL = "wss://frontier-im.douyin.com/ws/v2"
+	}
+	if c.BrowserRelayListenAddr == "" {
+		c.BrowserRelayListenAddr = "127.0.0.1:18765"
+	}
+	if c.BrowserRelayPath == "" {
+		c.BrowserRelayPath = "/relay"
 	}
 	if c.APIBaseURL == "" {
 		c.APIBaseURL = "https://imapi.douyin.com"
@@ -130,11 +155,23 @@ func (c Config) WithDefaults() Config {
 }
 
 func (c Config) validate() error {
-	if strings.TrimSpace(c.SessionID) == "" {
-		return newError(ErrConfigInvalid, "session id is required", nil)
-	}
-	if strings.TrimSpace(c.UserID) == "" {
-		return newError(ErrConfigInvalid, "user id is required", nil)
+	switch c.ConnectionMode {
+	case ConnectionModeNative:
+		if strings.TrimSpace(c.SessionID) == "" {
+			return newError(ErrConfigInvalid, "session id is required", nil)
+		}
+		if strings.TrimSpace(c.UserID) == "" {
+			return newError(ErrConfigInvalid, "user id is required", nil)
+		}
+	case ConnectionModeBrowser:
+		if strings.TrimSpace(c.BrowserRelayListenAddr) == "" {
+			return newError(ErrConfigInvalid, "browser relay listen address is required", nil)
+		}
+		if strings.TrimSpace(c.BrowserRelayPath) == "" || !strings.HasPrefix(c.BrowserRelayPath, "/") {
+			return newError(ErrConfigInvalid, "browser relay path must start with /", nil)
+		}
+	default:
+		return newError(ErrConfigInvalid, "connection mode must be native or browser", nil)
 	}
 	if strings.TrimSpace(c.APIBaseURL) == "" {
 		return newError(ErrConfigInvalid, "api base URL is required", nil)

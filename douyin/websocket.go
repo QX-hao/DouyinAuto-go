@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ type websocketClient struct {
 
 	mu      sync.RWMutex
 	conn    *websocket.Conn
+	relay   *browserRelay
 	status  ConnectionStatus
 	cancel  context.CancelFunc
 	stopped bool
@@ -66,6 +68,9 @@ func (w *websocketClient) setStatus(status ConnectionStatus) {
 }
 
 func (w *websocketClient) Connect(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	w.mu.Lock()
 	if w.status == StatusConnected || w.status == StatusConnecting {
 		w.mu.Unlock()
@@ -80,8 +85,18 @@ func (w *websocketClient) Connect(ctx context.Context) error {
 	w.mu.Unlock()
 
 	w.setStatus(StatusConnecting)
-	conn, err := w.dial(connectionContext)
+	var conn *websocket.Conn
+	var err error
+	if w.config.ConnectionMode == ConnectionModeBrowser {
+		conn, err = w.dialBrowser(connectionContext)
+	} else {
+		conn, err = w.dial(connectionContext)
+	}
 	if err != nil {
+		if connectionContext.Err() != nil {
+			w.setStatus(StatusDisconnected)
+			return connectionContext.Err()
+		}
 		w.setStatus(StatusFailed)
 		w.notifyError(wrapError(ErrConnectionFailed, "connect websocket", err))
 		return wrapError(ErrConnectionFailed, "connect websocket", err)
@@ -99,7 +114,9 @@ func (w *websocketClient) Disconnect() error {
 	w.stopped = true
 	cancel := w.cancel
 	conn := w.conn
+	relay := w.relay
 	w.conn = nil
+	w.relay = nil
 	w.cancel = nil
 	w.mu.Unlock()
 	if cancel != nil {
@@ -107,6 +124,9 @@ func (w *websocketClient) Disconnect() error {
 	}
 	if conn != nil {
 		_ = conn.Close()
+	}
+	if relay != nil {
+		_ = relay.close()
 	}
 	w.setStatus(StatusDisconnected)
 	return nil
@@ -135,6 +155,27 @@ func (w *websocketClient) dial(ctx context.Context) (*websocket.Conn, error) {
 		if response != nil {
 			return nil, fmt.Errorf("websocket handshake status %s: %w", response.Status, err)
 		}
+		return nil, err
+	}
+	return conn, nil
+}
+
+func (w *websocketClient) dialBrowser(ctx context.Context) (*websocket.Conn, error) {
+	relay := newBrowserRelay(w.config)
+	if err := relay.start(ctx); err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	w.relay = relay
+	w.mu.Unlock()
+	conn, err := relay.accept(ctx, 0)
+	if err != nil {
+		_ = relay.close()
+		w.mu.Lock()
+		if w.relay == relay {
+			w.relay = nil
+		}
+		w.mu.Unlock()
 		return nil, err
 	}
 	return conn, nil
@@ -204,6 +245,7 @@ func (w *websocketClient) handleClosed(ctx context.Context) {
 	w.mu.RLock()
 	stopped := w.stopped
 	conn := w.conn
+	relay := w.relay
 	w.mu.RUnlock()
 	if conn != nil {
 		w.mu.Lock()
@@ -212,11 +254,54 @@ func (w *websocketClient) handleClosed(ctx context.Context) {
 		}
 		w.mu.Unlock()
 	}
+	if relay != nil {
+		relay.release()
+	}
 	w.setStatus(StatusDisconnected)
 	if stopped || !w.config.AutoReconnect || ctx.Err() != nil {
 		return
 	}
+	if w.config.ConnectionMode == ConnectionModeBrowser {
+		go w.reconnectBrowser(ctx)
+		return
+	}
 	go w.reconnect(ctx)
+}
+
+func (w *websocketClient) reconnectBrowser(ctx context.Context) {
+	w.mu.RLock()
+	relay := w.relay
+	w.mu.RUnlock()
+	if relay == nil {
+		return
+	}
+	for attempt := 0; attempt < w.config.MaxReconnectAttempts; attempt++ {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		w.setStatus(StatusReconnecting)
+		conn, err := relay.accept(ctx, browserRelayReconnectWait)
+		if err == nil {
+			w.mu.Lock()
+			if w.stopped || w.relay != relay {
+				w.mu.Unlock()
+				_ = conn.Close()
+				return
+			}
+			w.conn = conn
+			w.mu.Unlock()
+			w.setStatus(StatusConnected)
+			go w.run(ctx)
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		w.notifyError(wrapError(ErrConnectionFailed, "reconnect browser relay", err))
+	}
+	w.setStatus(StatusFailed)
 }
 
 func (w *websocketClient) reconnect(ctx context.Context) {
@@ -278,9 +363,17 @@ func (w *websocketClient) handleBinary(data []byte) {
 		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket push frame", err))
 		return
 	}
+	if payloadType := strings.ToLower(strings.TrimSpace(frame.GetPayloadType())); payloadType != "" && payloadType != "pb" {
+		// The browser also forwards control frames such as utf-8/text-json.
+		// They are valid PushFrames, but they do not contain a chat Response.
+		return
+	}
 	result := &chat.Response{}
 	if err := proto.Unmarshal(frame.GetPayload(), result); err != nil {
-		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket response payload", err))
+		w.notifyMessageError(wrapError(ErrMessageFormat, fmt.Sprintf(
+			"decode websocket response payload (encoding=%q type=%q length=%d)",
+			frame.GetPayloadEncoding(), frame.GetPayloadType(), len(frame.GetPayload()),
+		), err))
 		return
 	}
 	notify := result.GetBody().GetHasNewMessageNotify()

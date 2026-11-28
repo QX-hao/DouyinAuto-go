@@ -2,9 +2,14 @@
 # config.local.yaml is ignored by Git; do not commit real cookies, tokens,
 # protobuf captures, certificates, or private keys.
 
-# Required
+# Native mode requires these two fields. Browser mode can leave them empty for
+# message listening because the logged-in browser owns the session.
 session_id: ""
 user_id: ""
+
+# native: Go establishes the upstream WebSocket.
+# browser: a real browser establishes it and forwards binary frames locally.
+connection_mode: native
 
 # Optional account/browser settings
 access_key: ""
@@ -19,6 +24,12 @@ uifid: ""
 
 # WebSocket and API endpoints; defaults are applied when left empty.
 websocket_url: ""
+
+# Browser relay settings. Keep the listener on loopback; the token is optional
+# when the relay is only used on this machine.
+browser_relay_listen_addr: 127.0.0.1:18765
+browser_relay_path: /relay
+browser_relay_token: ""
 api_base_url: ""
 web_base_url: ""
 comment_list_base_url: ""

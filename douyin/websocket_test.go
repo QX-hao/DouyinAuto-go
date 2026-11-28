@@ -74,3 +74,27 @@ func TestWebSocketBinaryMessageDecodeReportsMalformedFrame(t *testing.T) {
 		t.Fatal("timed out waiting for malformed frame error")
 	}
 }
+
+func TestWebSocketBinaryMessageSkipsNonProtobufPayload(t *testing.T) {
+	client := newWebsocketClient(Config{}.WithDefaults())
+	errors := make(chan error, 1)
+	client.setListeners(nil, func(err error) {
+		errors <- err
+	}, nil, nil)
+
+	frame, err := proto.Marshal(&chat.PushFrame{
+		PayloadEncoding: "utf-8",
+		PayloadType:     "text/json",
+		Payload:         []byte(`{"type":"control"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.handleBinary(frame)
+
+	select {
+	case err := <-errors:
+		t.Fatalf("unexpected decode error for non-protobuf payload: %v", err)
+	default:
+	}
+}

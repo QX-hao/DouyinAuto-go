@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "DouyinAuto browser relay",
+  "version": "0.1.0",
+  "description": "Forward Douyin's browser WebSocket frames to the local DouyinAuto-go relay.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.douyin.com/*",
+        "https://douyin.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["page.js"],
+      "matches": [
+        "https://www.douyin.com/*",
+        "https://douyin.com/*"
+      ]
+    }
+  ]
+}

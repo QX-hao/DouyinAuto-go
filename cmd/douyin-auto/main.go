@@ -20,18 +20,22 @@ import (
 )
 
 type fileConfig struct {
-	SessionID          string `json:"session_id" yaml:"session_id"`
-	UserID             string `json:"user_id" yaml:"user_id"`
-	AccessKey          string `json:"access_key" yaml:"access_key"`
-	UserAgent          string `json:"user_agent" yaml:"user_agent"`
-	WebSocketURL       string `json:"websocket_url" yaml:"websocket_url"`
-	APIBaseURL         string `json:"api_base_url" yaml:"api_base_url"`
-	WebBaseURL         string `json:"web_base_url" yaml:"web_base_url"`
-	CommentListBaseURL string `json:"comment_list_base_url" yaml:"comment_list_base_url"`
-	VODBaseURL         string `json:"vod_base_url" yaml:"vod_base_url"`
-	ImageXBaseURL      string `json:"imagex_base_url" yaml:"imagex_base_url"`
-	ImageServiceID     string `json:"image_service_id" yaml:"image_service_id"`
-	DeviceID           string `json:"device_id" yaml:"device_id"`
+	SessionID              string `json:"session_id" yaml:"session_id"`
+	UserID                 string `json:"user_id" yaml:"user_id"`
+	ConnectionMode         string `json:"connection_mode" yaml:"connection_mode"`
+	AccessKey              string `json:"access_key" yaml:"access_key"`
+	UserAgent              string `json:"user_agent" yaml:"user_agent"`
+	WebSocketURL           string `json:"websocket_url" yaml:"websocket_url"`
+	BrowserRelayListenAddr string `json:"browser_relay_listen_addr" yaml:"browser_relay_listen_addr"`
+	BrowserRelayPath       string `json:"browser_relay_path" yaml:"browser_relay_path"`
+	BrowserRelayToken      string `json:"browser_relay_token" yaml:"browser_relay_token"`
+	APIBaseURL             string `json:"api_base_url" yaml:"api_base_url"`
+	WebBaseURL             string `json:"web_base_url" yaml:"web_base_url"`
+	CommentListBaseURL     string `json:"comment_list_base_url" yaml:"comment_list_base_url"`
+	VODBaseURL             string `json:"vod_base_url" yaml:"vod_base_url"`
+	ImageXBaseURL          string `json:"imagex_base_url" yaml:"imagex_base_url"`
+	ImageServiceID         string `json:"image_service_id" yaml:"image_service_id"`
+	DeviceID               string `json:"device_id" yaml:"device_id"`
 
 	HeartbeatInterval    string `json:"heartbeat_interval" yaml:"heartbeat_interval"`
 	ConnectTimeout       string `json:"connect_timeout" yaml:"connect_timeout"`
@@ -88,6 +92,10 @@ func main() {
 	if *abogusCommand != "" {
 		config.ABogusGenerator = commandABogusGenerator(*abogusCommand)
 	}
+	config = config.WithDefaults()
+	if *listen && config.ConnectionMode == douyin.ConnectionModeBrowser {
+		fmt.Fprintln(os.Stderr, "browser relay listening on:", config.BrowserRelayListenAddr+config.BrowserRelayPath)
+	}
 
 	sdk, err := douyin.New(config)
 	if err != nil {
@@ -101,6 +109,9 @@ func main() {
 
 	if *listen {
 		if err := sdk.Connect(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			fatal(err)
 		}
 	}
@@ -166,9 +177,13 @@ func loadConfig(path string) (fileConfig, error) {
 func applyEnvironment(values *fileConfig) {
 	setEnvString(&values.SessionID, "DOUYIN_SESSION_ID")
 	setEnvString(&values.UserID, "DOUYIN_USER_ID")
+	setEnvString(&values.ConnectionMode, "DOUYIN_CONNECTION_MODE")
 	setEnvString(&values.AccessKey, "DOUYIN_ACCESS_KEY")
 	setEnvString(&values.UserAgent, "DOUYIN_USER_AGENT")
 	setEnvString(&values.WebSocketURL, "DOUYIN_WEBSOCKET_URL")
+	setEnvString(&values.BrowserRelayListenAddr, "DOUYIN_BROWSER_RELAY_LISTEN_ADDR")
+	setEnvString(&values.BrowserRelayPath, "DOUYIN_BROWSER_RELAY_PATH")
+	setEnvString(&values.BrowserRelayToken, "DOUYIN_BROWSER_RELAY_TOKEN")
 	setEnvString(&values.APIBaseURL, "DOUYIN_API_BASE_URL")
 	setEnvString(&values.WebBaseURL, "DOUYIN_WEB_BASE_URL")
 	setEnvString(&values.CommentListBaseURL, "DOUYIN_COMMENT_LIST_BASE_URL")
@@ -243,9 +258,11 @@ func (values fileConfig) toConfig() (douyin.Config, error) {
 		return douyin.Config{}, fmt.Errorf("message_timeout: %w", err)
 	}
 	return douyin.Config{
-		SessionID: values.SessionID, UserID: values.UserID, AccessKey: values.AccessKey,
+		SessionID: values.SessionID, UserID: values.UserID, ConnectionMode: values.ConnectionMode, AccessKey: values.AccessKey,
 		UserAgent: values.UserAgent, WebSocketURL: values.WebSocketURL, APIBaseURL: values.APIBaseURL,
-		WebBaseURL: values.WebBaseURL, CommentListBaseURL: values.CommentListBaseURL,
+		BrowserRelayListenAddr: values.BrowserRelayListenAddr, BrowserRelayPath: values.BrowserRelayPath,
+		BrowserRelayToken: values.BrowserRelayToken,
+		WebBaseURL:        values.WebBaseURL, CommentListBaseURL: values.CommentListBaseURL,
 		VODBaseURL: values.VODBaseURL, ImageXBaseURL: values.ImageXBaseURL, ImageServiceID: values.ImageServiceID,
 		DeviceID: values.DeviceID, HeartbeatInterval: heartbeat, ConnectTimeout: connect,
 		MessageTimeout: message, MaxReconnectAttempts: values.MaxReconnectAttempts, AutoReconnect: values.AutoReconnect,

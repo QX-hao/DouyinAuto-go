@@ -37,11 +37,36 @@ stdout 可以是裸签名，也可以是 `{"a_bogus":"..."}`。调用外部程�
 
 账号相关字段不会在源码中提供默认值。最小配置需要 `SessionID` 和 `UserID`；真实 Web API 还需要可用的 Cookie，以及参考客户端捕获的 protobuf 模板（发送消息、创建会话、陌生人消息分别配置）。当前网页版本若不再接受内置 A-Bogus 表，再通过自定义签名器或覆盖表更新。模板和 Cookie 属于运行时配置，不要提交到 Git。
 
+### 浏览器中转模式
+
+如果 Go 直接建立 WebSocket 时遇到握手 `400`，可以把连接模式切换为
+`browser`。此模式由已经登录抖音的真实浏览器建立上游 WebSocket，浏览器扩展
+只把 IM WebSocket 的二进制帧转发到本机 Go relay，Go 继续复用现有的 PushFrame
+和 protobuf 解码逻辑：
+
+```yaml
+connection_mode: browser
+browser_relay_listen_addr: 127.0.0.1:18765
+browser_relay_path: /relay
+browser_relay_token: ""
+```
+
+监听消息时，浏览器模式不要求把 Cookie、`session_id`、`access_key` 或
+`device_id` 复制到 Go 配置；登录态留在浏览器中。安装和加载扩展的步骤见
+[`browser/README.md`](browser/README.md)。relay 默认只绑定 loopback，不能改成
+公网地址；如果需要额外保护，可以在 Go 配置和 `browser/content.js` 中设置同一
+个本地 token。
+
+浏览器模式只替代“接收实时消息”的 WebSocket 链路，现有的发送消息和 Web API
+仍然使用 Go 的 HTTP 实现，因此发送操作仍需要对应的 Cookie、签名参数和 protobuf
+请求模板。
+
 CLI 支持 JSON/YAML 文件和环境变量。常用环境变量如下：
 
 ```text
 DOUYIN_SESSION_ID
 DOUYIN_USER_ID
+DOUYIN_CONNECTION_MODE
 DOUYIN_COOKIE
 DOUYIN_MS_TOKEN
 DOUYIN_VERIFY_FP
@@ -63,6 +88,9 @@ DOUYIN_ABOGUS_ALPHABET1
 DOUYIN_AUTO_RECONNECT
 DOUYIN_MAX_RECONNECT_ATTEMPTS
 DOUYIN_ABOGUS_COMMAND
+DOUYIN_BROWSER_RELAY_LISTEN_ADDR
+DOUYIN_BROWSER_RELAY_PATH
+DOUYIN_BROWSER_RELAY_TOKEN
 ```
 
 如果不直接提供 `DOUYIN_MS_TOKEN`，也可以在 Go API 中配置 `MsTokenConfig` 或 `MsTokenProvider`。其中 endpoint、magic、version、dataType 和 strData 必须由你自己的运行时配置提供；SDK 不保存参考项目中的 msToken bootstrap 参数，也不会在失败时伪造 token。
