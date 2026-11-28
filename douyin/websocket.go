@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
 	"douyin-auto-go/proto/chat"
 	"github.com/gorilla/websocket"
+	utls "github.com/refraction-networking/utls"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -125,7 +128,12 @@ func (w *websocketClient) dial(ctx context.Context) (*websocket.Conn, error) {
 	query.Set("aid", "6383")
 	query.Set("device_id", w.config.DeviceID)
 	u.RawQuery = query.Encode()
-	dialer := websocket.Dialer{HandshakeTimeout: w.config.ConnectTimeout}
+	dialer := websocket.Dialer{
+		HandshakeTimeout: w.config.ConnectTimeout,
+		NetDialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialUTLS(ctx, network, addr, u.Hostname())
+		},
+	}
 	header := http.Header{}
 	header.Set("Cookie", w.config.cookieHeader())
 	header.Set("User-Agent", w.config.UserAgent)
@@ -138,6 +146,33 @@ func (w *websocketClient) dial(ctx context.Context) (*websocket.Conn, error) {
 		return nil, err
 	}
 	return conn, nil
+}
+
+const websocketALPN = "http/1.1"
+
+func dialUTLS(ctx context.Context, network, addr, serverName string) (net.Conn, error) {
+	return dialUTLSWithConfig(ctx, network, addr, webSocketTLSConfig(serverName))
+}
+
+func dialUTLSWithConfig(ctx context.Context, network, addr string, config *utls.Config) (net.Conn, error) {
+	tcpConn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+
+	tlsConn := utls.UClient(tcpConn, config, utls.HelloChrome_Auto)
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = tlsConn.Close()
+		return nil, err
+	}
+	return tlsConn, nil
+}
+
+func webSocketTLSConfig(serverName string) *utls.Config {
+	return &utls.Config{
+		ServerName: serverName,
+		NextProtos: []string{websocketALPN},
+	}
 }
 
 func (w *websocketClient) run(ctx context.Context) {
@@ -278,9 +313,19 @@ func (w *websocketClient) handleBinary(data []byte) {
 		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket push frame", err))
 		return
 	}
+	if strings.EqualFold(frame.GetPayloadEncoding(), "utf-8") && strings.EqualFold(frame.GetPayloadType(), "text/json") {
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(frame.GetPayload(), &payload); err != nil {
+			w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket JSON payload", err))
+		}
+		return
+	}
 	result := &chat.Response{}
 	if err := proto.Unmarshal(frame.GetPayload(), result); err != nil {
-		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket response payload", err))
+		w.notifyMessageError(wrapError(ErrMessageFormat, fmt.Sprintf(
+			"decode websocket response payload (encoding=%q type=%q length=%d)",
+			frame.GetPayloadEncoding(), frame.GetPayloadType(), len(frame.GetPayload()),
+		), err))
 		return
 	}
 	notify := result.GetBody().GetHasNewMessageNotify()

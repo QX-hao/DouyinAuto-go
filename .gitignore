@@ -22,6 +22,7 @@ vendor/
 # Local configuration and runtime data
 .env
 .env.*
+config.yaml
 config.local.*
 data/
 logs/
