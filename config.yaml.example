@@ -51,3 +51,26 @@ public_key_pem: ""
 private_key_pem: ""
 dtrait: ""
 dtrait_rsa_public_key_pem: ""
+
+# Optional automatic spark renewal. Only users listed here are processed.
+# The spark CLI stores runtime state in state_db and does not persist raw
+# cookies or message contents.
+spark:
+  state_db: "data/spark.db"
+  check_interval: 1m
+  default_message: "今天也别忘了续火花"
+  # 每次执行 CLI 启动进程时立即发送一次；频繁重启可能产生重复消息。
+  send_on_start: false
+  # 检测到目标用户的新消息后立即回复；相同 message_id 不会重复回复。
+  reply_on_message: false
+  daily_at: "08:00"
+  timezone: "Asia/Shanghai"
+  max_retries: 3
+  retry_backoff: 30s
+  targets:
+    - user_id: "目标用户 UID"
+      enabled: true
+      # message: "可选，覆盖 default_message"
+      # conversation_id: "可选；也可以在收到该用户消息后自动记录"
+      # conversation_short_id: 0
+      # is_group: false
