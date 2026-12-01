@@ -105,6 +105,68 @@ go run ./cmd/douyin-auto \
 
 CLI 只负责加载配置、连接和调用 SDK；它不会打印 Cookie、私钥或签名器配置。
 
+## 自动续火花
+
+`cmd/douyin-spark` 是一个独立的长期运行 CLI，与用于调试的
+`cmd/douyin-auto` 分开。它只处理配置文件 `spark.targets` 中列出的用户，
+未列出的用户不会被自动回复。
+
+在本地配置文件中增加：
+
+```yaml
+spark:
+  state_db: "data/spark.db"
+  check_interval: 1m
+  default_message: "今天也别忘了续火花"
+  # 每次执行 CLI 启动进程时立即发送一次；频繁重启可能产生重复消息。
+  send_on_start: false
+  # 收到目标用户的新消息后立即回复；相同 message_id 不会重复回复。
+  reply_on_message: false
+  daily_at: "08:00"
+  timezone: "Asia/Shanghai"
+  max_retries: 3
+  retry_backoff: 30s
+  targets:
+    - user_id: "目标用户的 sender_id"
+      enabled: true
+      # message: "可选，覆盖默认消息"
+      # conversation_id: "可选；收到目标消息后也会自动记录"
+      # conversation_short_id: 0
+```
+
+目标用户的 `user_id` 使用监听消息中的 `sender_id`，不是
+`content.author_id`。程序按 `timezone` 所定义的自然日，在 `daily_at` 指定的时间
+为每个目标发送一条消息。收到目标用户的消息只会更新会话 ID、会话短 ID和最后互动
+时间，不会把当天的主动发送计划往后推。SQLite 只保存运行状态和发送记录，不保存
+Cookie 或完整消息内容。
+
+如果 `send_on_start` 为 `true`，每次执行 `go run ./cmd/douyin-spark` 启动新进程时，
+所有已经具备会话信息的启用目标都会立即发送一次；之后仍按 `daily_at` 继续调度。
+因此频繁重启可能在同一个自然日发送多次。程序启动时会打印调度参数、目标配置、
+触发原因、计划时间、发送时间和下一次发送时间。
+
+如果 `reply_on_message` 为 `true`，检测到目标用户的新消息后会立即发送配置的消息，
+并继续保留每天 `daily_at` 的定时发送。设置为 `false` 时只关闭即时回复，不会关闭
+每日定时发送。
+
+如果程序在当天的 `daily_at` 之后才启动，或者刚收到目标的第一条消息才学到会话
+信息，会立即补发当天的一条；发送成功后安排到下一个自然日的 `daily_at`。因此，
+在 `send_on_start: false` 时，程序持续运行、会话信息可用且发送最终成功的前提下，
+每个自然日最多一条、至少一条。开启 `send_on_start` 后，每次启动会额外发送一次，
+因此同一个自然日可能超过一条。网络长期不可用、进程停止或账号无法发送时，任何
+程序都不能对外部发送结果作绝对保证；`max_retries` 和 `retry_backoff` 用于这种
+情况下的重试。
+
+启动：
+
+```bash
+go run ./cmd/douyin-spark -config ./config.local.yaml
+```
+
+首次启动时，如果配置已经提供 `conversation_id` 和 `conversation_short_id`，程序
+可以直接按每日计划发送；否则需要先收到目标用户的消息来学习会话信息。若首次
+学习发生在当天计划时间之后，程序会立即补发当天消息。
+
 ## 本地检查
 
 ```bash

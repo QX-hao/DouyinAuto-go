@@ -313,7 +313,7 @@ func (w *websocketClient) handleBinary(data []byte) {
 		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket push frame", err))
 		return
 	}
-	if strings.EqualFold(frame.GetPayloadEncoding(), "utf-8") && strings.EqualFold(frame.GetPayloadType(), "text/json") {
+	if strings.EqualFold(frame.GetPayloadType(), "text/json") {
 		var payload map[string]json.RawMessage
 		if err := json.Unmarshal(frame.GetPayload(), &payload); err != nil {
 			w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket JSON payload", err))

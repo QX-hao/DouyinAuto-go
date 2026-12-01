@@ -24,6 +24,7 @@ vendor/
 .env.*
 config.yaml
 config.local.*
+config.yaml
 data/
 logs/
 *.db

@@ -122,7 +122,7 @@ func TestWebSocketJSONStatusFrameIsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame, err := proto.Marshal(&chat.PushFrame{
-		PayloadEncoding: "utf-8",
+		PayloadEncoding: "",
 		PayloadType:     "text/json",
 		Payload:         payload,
 	})
