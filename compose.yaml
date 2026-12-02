@@ -1,0 +1,13 @@
+services:
+  douyin-spark:
+    image: ghcr.io/qx-hao/douyinauto-go:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - ./config.local.yaml:/etc/douyin/config.yaml:ro
+      - douyin-spark-data:/var/lib/douyin
+
+volumes:
+  douyin-spark-data:

@@ -30,6 +30,7 @@ logs/
 *.db
 *.sqlite
 *.sqlite3
+deploy/k8s/secret.yaml
 
 # OS files
 .DS_Store

@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: douyin-spark-config
+data:
+  config.yaml: |
+    # Account credentials and request templates are injected from the Secret
+    # as DOUYIN_* environment variables. Keep this ConfigMap non-sensitive.
+    session_id: ""
+    user_id: ""
+    heartbeat_interval: 10s
+    connect_timeout: 30s
+    message_timeout: 14h
+    auto_reconnect: true
+    max_reconnect_attempts: 5
+
+    spark:
+      state_db: "/var/lib/douyin/spark.db"
+      check_interval: 1m
+      default_message: "今天也别忘了续火花"
+      send_on_start: false
+      reply_on_message: false
+      daily_at: "08:00"
+      timezone: "Asia/Shanghai"
+      max_retries: 3
+      retry_backoff: 30s
+      targets:
+        - user_id: "replace-with-target-user-id"
+          enabled: true
