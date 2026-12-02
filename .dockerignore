@@ -1,0 +1,20 @@
+.git
+.gitignore
+.codex
+.DS_Store
+
+# Runtime configuration and state. Credentials must be mounted at runtime.
+.env
+.env.*
+config.yaml
+config.local.*
+data/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+
+# Local Kubernetes secret copies.
+deploy/k8s/secret.yaml
