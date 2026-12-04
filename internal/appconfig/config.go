@@ -47,12 +47,15 @@ type fileConfig struct {
 	MaxReconnectAttempts int    `json:"max_reconnect_attempts" yaml:"max_reconnect_attempts"`
 	AutoReconnect        bool   `json:"auto_reconnect" yaml:"auto_reconnect"`
 
-	MsToken  string `json:"ms_token" yaml:"ms_token"`
-	VerifyFP string `json:"verify_fp" yaml:"verify_fp"`
-	FP       string `json:"fp" yaml:"fp"`
-	Cookie   string `json:"cookie" yaml:"cookie"`
-	WebID    string `json:"web_id" yaml:"web_id"`
-	UIFID    string `json:"uifid" yaml:"uifid"`
+	MsToken        string `json:"ms_token" yaml:"ms_token"`
+	VerifyFP       string `json:"verify_fp" yaml:"verify_fp"`
+	FP             string `json:"fp" yaml:"fp"`
+	Cookie         string `json:"cookie" yaml:"cookie"`
+	CookieOverride string `json:"cookie_override" yaml:"cookie_override"`
+	CookieCurrent  string `json:"cookie_override_current" yaml:"cookie_override_current"`
+	CookieFile     string `json:"cookie_file" yaml:"cookie_file"`
+	WebID          string `json:"web_id" yaml:"web_id"`
+	UIFID          string `json:"uifid" yaml:"uifid"`
 
 	TSSign                string `json:"ts_sign" yaml:"ts_sign"`
 	Ticket                string `json:"ticket" yaml:"ticket"`
@@ -86,6 +89,17 @@ func loadFile(path string) (fileConfig, error) {
 	}
 	if err != nil {
 		return fileConfig{}, fmt.Errorf("decode config %s: %w", path, err)
+	}
+	if strings.TrimSpace(values.CookieFile) != "" {
+		cookiePath := values.CookieFile
+		if !filepath.IsAbs(cookiePath) {
+			cookiePath = filepath.Join(filepath.Dir(path), cookiePath)
+		}
+		cookieData, readErr := os.ReadFile(cookiePath)
+		if readErr != nil {
+			return fileConfig{}, fmt.Errorf("read cookie file %s: %w", cookiePath, readErr)
+		}
+		values.CookieCurrent = strings.TrimSpace(string(cookieData))
 	}
 	return values, nil
 }
@@ -169,6 +183,12 @@ func (values fileConfig) toConfig() (douyin.Config, error) {
 	if err != nil {
 		return douyin.Config{}, fmt.Errorf("message_timeout: %w", err)
 	}
+	cookie := values.Cookie
+	if strings.TrimSpace(values.CookieCurrent) != "" {
+		cookie = values.CookieCurrent
+	} else if strings.TrimSpace(values.CookieOverride) != "" {
+		cookie = values.CookieOverride
+	}
 	return douyin.Config{
 		SessionID: values.SessionID, UserID: values.UserID, AccessKey: values.AccessKey,
 		UserAgent: values.UserAgent, WebSocketURL: values.WebSocketURL, APIBaseURL: values.APIBaseURL,
@@ -176,7 +196,7 @@ func (values fileConfig) toConfig() (douyin.Config, error) {
 		VODBaseURL: values.VODBaseURL, ImageXBaseURL: values.ImageXBaseURL, ImageServiceID: values.ImageServiceID,
 		DeviceID: values.DeviceID, HeartbeatInterval: heartbeat, ConnectTimeout: connect,
 		MessageTimeout: message, MaxReconnectAttempts: values.MaxReconnectAttempts, AutoReconnect: values.AutoReconnect,
-		MsToken: values.MsToken, VerifyFP: values.VerifyFP, FP: values.FP, Cookie: values.Cookie,
+		MsToken: values.MsToken, VerifyFP: values.VerifyFP, FP: values.FP, Cookie: cookie,
 		WebID: values.WebID, UIFID: values.UIFID, TSSign: values.TSSign, Ticket: values.Ticket,
 		CertificatePEM: values.CertificatePEM, PublicKeyPEM: values.PublicKeyPEM, PrivateKeyPEM: values.PrivateKeyPEM,
 		Dtrait: values.Dtrait, DtraitRSAPublicKeyPEM: values.DtraitRSAPublicKeyPEM,
