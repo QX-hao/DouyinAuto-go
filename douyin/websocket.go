@@ -23,6 +23,13 @@ type MessageErrorListener func(error)
 type ConnectionListener func(ConnectionStatus)
 type ConnectionErrorListener func(error)
 
+const (
+	websocketDevicePlatform = "douyin_pc"
+	websocketVersionCode    = "360000"
+)
+
+var websocketSubprotocols = []string{"binary", "base64", "pbbp2"}
+
 type websocketClient struct {
 	config Config
 
@@ -127,9 +134,12 @@ func (w *websocketClient) dial(ctx context.Context) (*websocket.Conn, error) {
 	query.Set("fpid", "9")
 	query.Set("aid", "6383")
 	query.Set("device_id", w.config.DeviceID)
+	query.Set("device_platform", websocketDevicePlatform)
+	query.Set("version_code", websocketVersionCode)
 	u.RawQuery = query.Encode()
 	dialer := websocket.Dialer{
 		HandshakeTimeout: w.config.ConnectTimeout,
+		Subprotocols:     websocketSubprotocols,
 		NetDialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialUTLS(ctx, network, addr, u.Hostname())
 		},
