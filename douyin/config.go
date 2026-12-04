@@ -37,6 +37,7 @@ type Config struct {
 	MessageTimeout       time.Duration
 	MaxReconnectAttempts int
 	AutoReconnect        bool
+	WebSocketDebug       bool
 	HTTPClient           *http.Client
 	Context              context.Context
 
