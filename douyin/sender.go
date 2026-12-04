@@ -186,10 +186,10 @@ func (s *messageSender) send(ctx context.Context, conversationID string, shortID
 	}
 	result := &response.DySendMsgResponse{}
 	if err := proto.Unmarshal(dataBytes, result); err != nil {
-		return false, wrapError(ErrMessageFormat, "decode send message response", err)
+		return false, wrapError(ErrMessageFormat, fmt.Sprintf("decode send message response (bytes=%d)", len(dataBytes)), err)
 	}
 	if result.GetStatusMessage() != "OK" {
-		return false, newError(ErrMessageSendFailed, "send message failed: "+result.GetStatusMessage(), nil)
+		return false, newError(ErrMessageSendFailed, sendResponseErrorMessage(result, len(dataBytes)), nil)
 	}
 	if extra := result.GetMessageData().GetMessageInfo().GetExtraInfo(); extra != "" {
 		var extraData map[string]any
@@ -201,6 +201,31 @@ func (s *messageSender) send(ctx context.Context, conversationID string, shortID
 		}
 	}
 	return true, nil
+}
+
+func sendResponseErrorMessage(result *response.DySendMsgResponse, responseBytes int) string {
+	messageInfo := result.GetMessageData().GetMessageInfo()
+	extraStatusCode := 0
+	extraTips := ""
+	if extra := messageInfo.GetExtraInfo(); extra != "" {
+		var extraData map[string]any
+		if err := json.Unmarshal([]byte(extra), &extraData); err == nil {
+			extraStatusCode = int(stringNumber(extraData["status_code"]))
+			extraTips = stringValue(extraData["tips"])
+		}
+	}
+	return fmt.Sprintf(
+		"send message failed: status_message=%q status_code=%d error_code=%d extra_status=%d response_bytes=%d request_id_present=%t message_status=%d extra_status_code=%d extra_tips=%q",
+		result.GetStatusMessage(),
+		result.GetStatusCode(),
+		result.GetErrorCode(),
+		result.GetExtraStatus(),
+		responseBytes,
+		result.GetRequestId() != "",
+		messageInfo.GetMessageStatus(),
+		extraStatusCode,
+		extraTips,
+	)
 }
 
 func stringNumber(value any) float64 {
@@ -226,6 +251,7 @@ func (s *messageSender) buildRequestBody(conversationID string, shortID int64, m
 	if err := proto.Unmarshal(data, request); err != nil {
 		return nil, wrapError(ErrMessageFormat, "decode send request template", err)
 	}
+	s.refreshRequestMetadata(request)
 	if request.SendMessageBody == nil {
 		request.SendMessageBody = &send.SendMessageBody{}
 	}
@@ -251,6 +277,42 @@ func (s *messageSender) buildRequestBody(conversationID string, shortID int64, m
 		}
 	}
 	return proto.Marshal(request)
+}
+
+func (s *messageSender) refreshRequestMetadata(request *send.DySendMsgRequest) {
+	if webID := strings.TrimSpace(s.config.WebID); webID != "" {
+		for _, field := range request.Headers {
+			switch field.GetFieldName() {
+			case "identity_security_device_id", "webid":
+				field.FieldValue = webID
+			}
+		}
+	}
+	fingerprint := strings.TrimSpace(s.config.FP)
+	if fingerprint == "" {
+		fingerprint = strings.TrimSpace(s.config.VerifyFP)
+	}
+	if fingerprint != "" {
+		for _, field := range request.Headers {
+			if field.GetFieldName() == "fp" {
+				field.FieldValue = fingerprint
+			}
+		}
+	}
+	if userAgent := strings.TrimSpace(s.config.UserAgent); userAgent != "" {
+		for _, field := range request.Headers {
+			switch field.GetFieldName() {
+			case "user_agent":
+				field.FieldValue = userAgent
+			case "browser_version":
+				field.FieldValue = browserVersionFromUserAgent(userAgent)
+			}
+		}
+	}
+}
+
+func browserVersionFromUserAgent(userAgent string) string {
+	return strings.TrimPrefix(userAgent, "Mozilla/")
 }
 
 func (s *messageSender) CreateConversation(ctx context.Context, sender, receiver int64) (string, int64, error) {

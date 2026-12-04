@@ -31,6 +31,15 @@ func TestMessageOperationsRequireCapturedTemplates(t *testing.T) {
 
 func TestBuildRequestBodyRefreshesDynamicMessageFields(t *testing.T) {
 	template := &send.DySendMsgRequest{
+		DeviceId: "0",
+		Headers: []*send.HeaderField{
+			{FieldName: "identity_security_device_id", FieldValue: "old-webid"},
+			{FieldName: "webid", FieldValue: "old-webid"},
+			{FieldName: "fp", FieldValue: "old-fp"},
+			{FieldName: "user_agent", FieldValue: "old-user-agent"},
+			{FieldName: "browser_version", FieldValue: "old-browser-version"},
+			{FieldName: "other", FieldValue: "keep"},
+		},
 		SendMessageBody: &send.SendMessageBody{
 			SendMessageContent: &send.SendMessageContent{
 				ConversationId:      "old-conversation",
@@ -52,7 +61,12 @@ func TestBuildRequestBodyRefreshesDynamicMessageFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sender := &messageSender{config: Config{SendRequestTemplateBase64: base64.StdEncoding.EncodeToString(templateBytes)}}
+	sender := &messageSender{config: Config{
+		WebID:                     "new-webid",
+		FP:                        "new-fp",
+		UserAgent:                 "Mozilla/new-user-agent",
+		SendRequestTemplateBase64: base64.StdEncoding.EncodeToString(templateBytes),
+	}}
 	body, err := sender.buildRequestBody("new-conversation", 987, "new-client-id", "1234567890123.4567", "new-content", 7, false)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +76,25 @@ func TestBuildRequestBodyRefreshesDynamicMessageFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	message := request.GetSendMessageBody().GetSendMessageContent()
+	if request.GetDeviceId() != "0" {
+		t.Fatalf("device_id = %q, want captured protocol value %q", request.GetDeviceId(), "0")
+	}
+	headerValues := make(map[string]string, len(request.GetHeaders()))
+	for _, field := range request.GetHeaders() {
+		headerValues[field.GetFieldName()] = field.GetFieldValue()
+	}
+	for name, want := range map[string]string{
+		"identity_security_device_id": "new-webid",
+		"webid":                       "new-webid",
+		"fp":                          "new-fp",
+		"user_agent":                  "Mozilla/new-user-agent",
+		"browser_version":             "new-user-agent",
+		"other":                       "keep",
+	} {
+		if got := headerValues[name]; got != want {
+			t.Fatalf("header %s = %q, want %q", name, got, want)
+		}
+	}
 	if message.GetConversationId() != "new-conversation" || message.GetConversationShortId() != 987 {
 		t.Fatalf("conversation fields were not refreshed: %s/%d", message.GetConversationId(), message.GetConversationShortId())
 	}
