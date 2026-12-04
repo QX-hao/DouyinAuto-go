@@ -313,11 +313,13 @@ func (w *websocketClient) handleBinary(data []byte) {
 		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket push frame", err))
 		return
 	}
-	if strings.EqualFold(frame.GetPayloadType(), "text/json") {
-		var payload map[string]json.RawMessage
-		if err := json.Unmarshal(frame.GetPayload(), &payload); err != nil {
-			w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket JSON payload", err))
-		}
+	payloadType := strings.ToLower(strings.TrimSpace(frame.GetPayloadType()))
+	if payloadType == "text/json" {
+		// Douyin sends control frames such as empty text/json payloads. They
+		// are valid PushFrames, but they do not contain a chat Response.
+		return
+	}
+	if len(frame.GetPayload()) == 0 {
 		return
 	}
 	result := &chat.Response{}

@@ -66,7 +66,10 @@ func TestWebSocketBinaryMessageDecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame, err := proto.Marshal(&chat.PushFrame{Payload: responsePayload})
+	frame, err := proto.Marshal(&chat.PushFrame{
+		PayloadType: "application/x-protobuf",
+		Payload:     responsePayload,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +138,27 @@ func TestWebSocketJSONStatusFrameIsIgnored(t *testing.T) {
 	select {
 	case err := <-errors:
 		t.Fatalf("unexpected JSON status frame error: %v", err)
+	default:
+	}
+}
+
+func TestWebSocketEmptyJSONStatusFrameIsIgnored(t *testing.T) {
+	client := newWebsocketClient(Config{}.WithDefaults())
+	errors := make(chan error, 1)
+	client.setListeners(nil, func(err error) {
+		errors <- err
+	}, nil, nil)
+
+	frame, err := proto.Marshal(&chat.PushFrame{PayloadType: "text/json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client.handleBinary(frame)
+
+	select {
+	case err := <-errors:
+		t.Fatalf("unexpected empty JSON status frame error: %v", err)
 	default:
 	}
 }
