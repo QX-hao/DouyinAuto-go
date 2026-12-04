@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +156,7 @@ func (w *websocketClient) dial(ctx context.Context) (*websocket.Conn, error) {
 		}
 		return nil, err
 	}
+	w.debugf("handshake complete: negotiated_subprotocol=%q", conn.Subprotocol())
 	return conn, nil
 }
 
@@ -203,13 +205,15 @@ func (w *websocketClient) run(ctx context.Context) {
 		for {
 			messageType, payload, err := conn.ReadMessage()
 			if err != nil {
+				w.debugf("read failed: error=%v", err)
 				readDone <- err
 				return
 			}
+			w.debugf("frame received: type=%s length=%d", websocketMessageTypeName(messageType), len(payload))
 			_ = conn.SetReadDeadline(time.Now().Add(w.config.MessageTimeout))
 			switch messageType {
 			case websocket.TextMessage:
-				// The reference client receives a "hi" text heartbeat reply.
+				w.debugf("text frame ignored: length=%d", len(payload))
 			case websocket.BinaryMessage:
 				w.handleBinary(payload)
 			}
@@ -317,23 +321,55 @@ func (w *websocketClient) notifyMessageError(err error) {
 	}
 }
 
+func (w *websocketClient) debugf(format string, args ...any) {
+	if !w.config.WebSocketDebug {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "websocket debug: "+format+"\n", args...)
+}
+
+func websocketMessageTypeName(messageType int) string {
+	switch messageType {
+	case websocket.TextMessage:
+		return "text"
+	case websocket.BinaryMessage:
+		return "binary"
+	case websocket.CloseMessage:
+		return "close"
+	case websocket.PingMessage:
+		return "ping"
+	case websocket.PongMessage:
+		return "pong"
+	default:
+		return fmt.Sprintf("unknown(%d)", messageType)
+	}
+}
+
 func (w *websocketClient) handleBinary(data []byte) {
 	frame := &chat.PushFrame{}
 	if err := proto.Unmarshal(data, frame); err != nil {
+		w.debugf("push frame decode failed: raw_length=%d error=%v", len(data), err)
 		w.notifyMessageError(wrapError(ErrMessageFormat, "decode websocket push frame", err))
 		return
 	}
 	payloadType := strings.ToLower(strings.TrimSpace(frame.GetPayloadType()))
+	w.debugf(
+		"push frame decoded: raw_length=%d frame_type=%d service=%d method=%d payload_type=%q payload_encoding=%q payload_length=%d",
+		len(data), frame.GetFrameType(), frame.GetService(), frame.GetMethod(), frame.GetPayloadType(), frame.GetPayloadEncoding(), len(frame.GetPayload()),
+	)
 	if payloadType == "text/json" {
 		// Douyin sends control frames such as empty text/json payloads. They
 		// are valid PushFrames, but they do not contain a chat Response.
+		w.debugf("push frame ignored: reason=text-json-control")
 		return
 	}
 	if len(frame.GetPayload()) == 0 {
+		w.debugf("push frame ignored: reason=empty-payload")
 		return
 	}
 	result := &chat.Response{}
 	if err := proto.Unmarshal(frame.GetPayload(), result); err != nil {
+		w.debugf("response payload decode failed: payload_length=%d error=%v", len(frame.GetPayload()), err)
 		w.notifyMessageError(wrapError(ErrMessageFormat, fmt.Sprintf(
 			"decode websocket response payload (encoding=%q type=%q length=%d)",
 			frame.GetPayloadEncoding(), frame.GetPayloadType(), len(frame.GetPayload()),
@@ -341,13 +377,23 @@ func (w *websocketClient) handleBinary(data []byte) {
 		return
 	}
 	notify := result.GetBody().GetHasNewMessageNotify()
-	if notify == nil || notify.GetMessage() == nil {
+	if notify == nil {
+		w.debugf("response ignored: reason=no-new-message-notify")
+		return
+	}
+	if notify.GetMessage() == nil {
+		w.debugf("response ignored: reason=empty-message")
 		return
 	}
 	message := notify.GetMessage()
 	if message.GetMessageType() == 50001 {
+		w.debugf("message ignored: reason=read-receipt message_type=%d", message.GetMessageType())
 		return
 	}
+	w.debugf(
+		"chat message decoded: message_id=%d message_type=%d sender_id=%d conversation_short_id=%d content_length=%d",
+		message.GetServerMessageId(), message.GetMessageType(), message.GetSender(), message.GetConversationShortId(), len(message.GetContent()),
+	)
 	content := map[string]any{}
 	if raw := message.GetContent(); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &content); err != nil {
@@ -371,7 +417,9 @@ func (w *websocketClient) handleBinary(data []byte) {
 	w.mu.RUnlock()
 	if listener != nil {
 		listener(converted)
+		return
 	}
+	w.debugf("chat message dropped: reason=no-message-listener")
 }
 
 var errWebsocketClosed = errors.New("websocket closed")

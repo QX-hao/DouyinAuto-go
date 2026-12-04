@@ -68,6 +68,7 @@ func main() {
 	conversationID := flag.String("conversation-id", "", "conversation ID used by -send")
 	shortID := flag.Int64("conversation-short-id", 0, "conversation short ID used by -send")
 	isGroup := flag.Bool("group", false, "send the message as a group message")
+	debugWebSocket := flag.Bool("debug-websocket", false, "print WebSocket frame diagnostics without message content")
 	abogusCommand := flag.String("abogus-command", os.Getenv("DOUYIN_ABOGUS_COMMAND"), "external a_bogus signer executable")
 	flag.Parse()
 
@@ -85,6 +86,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
+	config.WebSocketDebug = *debugWebSocket
 	if *abogusCommand != "" {
 		config.ABogusGenerator = commandABogusGenerator(*abogusCommand)
 	}
