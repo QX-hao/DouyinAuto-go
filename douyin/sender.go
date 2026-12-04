@@ -142,7 +142,7 @@ func (s *messageSender) send(ctx context.Context, conversationID string, shortID
 	if err != nil {
 		return false, wrapError(ErrMessageFormat, "encode message content", err)
 	}
-	body, err := s.buildRequestBody(conversationID, shortID, messageID, string(contentJSON), messageType, isGroup)
+	body, err := s.buildRequestBody(conversationID, shortID, messageID, newMessageStime(), string(contentJSON), messageType, isGroup)
 	if err != nil {
 		return false, err
 	}
@@ -210,7 +210,11 @@ func stringNumber(value any) float64 {
 	return 0
 }
 
-func (s *messageSender) buildRequestBody(conversationID string, shortID int64, messageID, content string, messageType int32, isGroup bool) ([]byte, error) {
+func newMessageStime() string {
+	return fmt.Sprintf("%d.%04d", time.Now().UnixMilli(), time.Now().UnixNano()%10000)
+}
+
+func (s *messageSender) buildRequestBody(conversationID string, shortID int64, messageID, stime, content string, messageType int32, isGroup bool) ([]byte, error) {
 	request := &send.DySendMsgRequest{}
 	if strings.TrimSpace(s.config.SendRequestTemplateBase64) == "" {
 		return nil, newError(ErrConfigMissing, "send request protobuf template is required", nil)
@@ -238,6 +242,14 @@ func (s *messageSender) buildRequestBody(conversationID string, shortID int64, m
 	}
 	message.Content = content
 	message.MessageType = messageType
+	for _, field := range message.ExtFields {
+		switch field.GetKey() {
+		case "s:client_message_id":
+			field.Value = messageID
+		case "s:stime":
+			field.Value = stime
+		}
+	}
 	return proto.Marshal(request)
 }
 
